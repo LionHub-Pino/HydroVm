@@ -15,7 +15,7 @@ local SUB_OPS = {
 
 local function build_safe_header(header_text, compact)
     if not header_text or header_text == "" then
-        header_text = "This file was protected using HydroVm v5.0 [Protected]"
+        header_text = "This file was protected using HydroVm v5.1 [Protected]"
     end
     local safe_hdr = header_text:gsub("[\r\n]+", " ")
     if compact then
@@ -46,7 +46,7 @@ end
 
 -- Encode an integer literal relative to the live state variable `st_var` (whose runtime value is `sid`).
 -- Static readers cannot read constants without tracing `st` from proto entry.
-local function enc_int_with_state(n, sid, st_var, prng)
+local function enc_int_with_state(n, sid, st_var, prng, sbox_info)
     if n ~= n or n == math.huge or n == -math.huge then
         if n ~= n then return "(0/0)" end
         return (n > 0) and "(1/0)" or "(-1/0)"
@@ -54,10 +54,20 @@ local function enc_int_with_state(n, sid, st_var, prng)
     if n ~= math.floor(n) or math.abs(n) > 67108864 then
         return string.format("%.17g", n)
     end
-    local mode = prng:range(1, 3)
+    local max_mode = sbox_info and 4 or 3
+    local mode = prng:range(1, max_mode)
     local m = prng:range(131, 499)
     local s_mod = sid % m
-    if mode == 1 then
+    if mode == 4 and sbox_info then
+        local off = prng:range(1, 254)
+        local sv = sbox_info.tbl[(sid + off) % 256]
+        local delta = n - sv
+        if delta >= 0 then
+            return string.format("(%s[(%s+%d)%%256]+%d)", sbox_info.var, st_var, off, delta)
+        else
+            return string.format("(%s[(%s+%d)%%256]-%d)", sbox_info.var, st_var, off, -delta)
+        end
+    elseif mode == 1 then
         local delta = n - s_mod
         if delta >= 0 then
             return string.format("((%s%%%d)+%d)", st_var, m, delta)
@@ -372,7 +382,7 @@ local function emit_proto_fn(proto, proto_fn_names, encode_str_call, helpers, pr
             if c.is_neg_zero or (c.val == 0 and 1 / c.val == -math.huge) then
                 return "(1/(-1/0))"
             end
-            return enc_int_with_state(c.val, sid, st_var, prng)
+            return enc_int_with_state(c.val, sid, st_var, prng, helpers.sbox_info)
         end
         if c.kind == "str" then
             return encode_str_call(c.val or "", sid, st_var)
@@ -648,11 +658,29 @@ local function emit_proto_fn(proto, proto_fn_names, encode_str_call, helpers, pr
             local next_sid = (bi < #blk_ranges) and blk_sids[bi + 1] or end_sid
             stmts[#stmts + 1] = string.format("%s=%s", st_var, state_transition(sid, next_sid, st_var, prng))
         end
-        states[#states + 1] = { sid = sid, body = table.concat(stmts, " ") }
+        local real_body = table.concat(stmts, " ")
+        local op_kind = prng:range(1, 3)
+        local cond
+        local k_o = prng:range(5, 83)
+        if op_kind == 1 then
+            cond = string.format("(((%s%%97)*((%s%%97)+1))%%2==0)", st_var, st_var)
+        elseif op_kind == 2 then
+            cond = string.format("(((%s*%s+%d)>0))", st_var, st_var, k_o)
+        else
+            cond = string.format("(((%s%%19)*((%s%%19)+1)*((%s%%19)+2))%%6==0)", st_var, st_var, st_var)
+        end
+        local fake_sid = blk_sids[prng:range(1, #blk_sids)]
+        local decoy_branch = make_decoy_body(R_v, st_var, sid, fake_sid, encode_str_call, prng, ng)
+        if prng:range(1, 2) == 1 then
+            real_body = string.format("if %s then %s else %s end", cond, real_body, decoy_branch)
+        else
+            real_body = string.format("if not %s then %s else %s end", cond, decoy_branch, real_body)
+        end
+        states[#states + 1] = { sid = sid, body = real_body }
     end
 
     -- Inject honeypot decoy states (scaled by DecoyDensity)
-    local decoy_n = math.max(4, math.min(28, math.floor(#blk_ranges * (opts.DecoyDensity or 1.0))))
+    local decoy_n = math.max(6, math.min(36, math.floor(#blk_ranges * (opts.DecoyDensity or 1.0)) + 2))
     for _ = 1, decoy_n do
         local dsid = alloc_sid()
         local dnext = (prng:range(1, 3) == 1) and end_sid or blk_sids[prng:range(1, #blk_sids)]
@@ -703,11 +731,29 @@ function StateMachine.emit(bundle, options)
     prng:shuffle(cell_slots)
 
     local vtab_v = ng()
+    local sb_v = ng()
+    local sb_arr = {}
+    for i = 0, 255 do sb_arr[i + 1] = i end
+    prng:shuffle(sb_arr)
+    local sb_tbl = {}
+    local sb_k0, sb_k1 = prng:range(11, 241), prng:range(3, 59) * 2 + 1
+    local sb_enc = {}
+    for i = 0, 255 do
+        local v = sb_arr[i + 1]
+        sb_tbl[i] = v
+        sb_enc[i + 1] = tostring((v + sb_k0 + i * sb_k1) % 256)
+    end
+    local sb_t_raw, sb_i = ng(), ng()
+    local sb_decl = string.format(
+        "local %s={} local %s={%s} for %s=0,255 do %s[%s]=(%s[%s+1]-%d-%s*%d)%%256 if %s[%s]<0 then %s[%s]=%s[%s]+256 end end",
+        sb_v, sb_t_raw, table.concat(sb_enc, ","), sb_i, sb_v, sb_i, sb_t_raw, sb_i, sb_k0, sb_i, sb_k1, sb_v, sb_i, sb_v, sb_i, sb_v, sb_i
+    )
     local mf_decl, encode_str_call = build_str_factory(prng, ng, vtab_v)
 
     local helpers = {
         protos_by_id = protos_by_id,
         cell_slots = cell_slots,
+        sbox_info = { var = sb_v, tbl = sb_tbl },
     }
 
     local decl_names = {}
@@ -738,6 +784,7 @@ function StateMachine.emit(bundle, options)
         string.format("local %s=string.char(35) local function %s(...)return{n=select(%s,...),...}end", sh_v, pk_v, sh_v),
         string.format("local %s=%s", sg_v, (options.HardcodeGlobals ~= false) and "{math=math,string=string,table=table,type=type,tostring=tostring,tonumber=tonumber,pairs=pairs,ipairs=ipairs,next=next,pcall=pcall,xpcall=xpcall,select=select,unpack=" .. un_v .. ",rawget=rawget,rawset=rawset,rawequal=rawequal,error=error,assert=assert}" or "{}"),
         string.format("local %s={} for %s=0,255 do %s[%s]=string.char(%s) end", vtab_v, di_v, vtab_v, di_v, di_v),
+        sb_decl,
         mf_decl,
         "local " .. table.concat(decl_names, ","),
         table.concat(fn_defs, " "),
@@ -752,7 +799,10 @@ function StateMachine.emit(bundle, options)
     local outer
     if options.RuntimeChecks or options.RobloxAntiTamper or options.SilentPoisoning then
         local poison_v = ng()
-        local boot_wrapped = Runtime.wrap("local _az_ok=1", { "_az_ok" }, options, ng, nil, poison_v)
+        local rt_opts = {}
+        for k, v in pairs(options) do rt_opts[k] = v end
+        rt_opts.NeutralErrors = true
+        local boot_wrapped = Runtime.wrap("local _az_ok=1", { "_az_ok" }, rt_opts, ng, nil, poison_v)
         local guard_root = string.format("if %s~=0 then return end ", poison_v)
         outer = "return(function(...) " .. boot_wrapped .. " " .. guard_root .. assembled .. " end)(...);"
     else

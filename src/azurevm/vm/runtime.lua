@@ -13,6 +13,13 @@ local RAW_STRS = {
     ERR_UNAVAIL  = "AzureVM protected initialization is unavailable",
 }
 
+local NEUTRAL_STRS = {
+    ERR_PAYLOAD  = "E_INIT_01",
+    ERR_RUNTIME  = "E_INIT_02",
+    ERR_NO_YIELD = "E_INIT_03",
+    ERR_UNAVAIL  = "E_INIT_04",
+}
+
 local RAW_NEEDLES = {
     "hook", "spy", "dump", "deobf", "extractor",
     "disassembler", "tracer", "profiler", "unluac", "luadec",
@@ -339,10 +346,11 @@ function Runtime.wrap(decoder, exports, options, ng, capscheck_export, poison_ex
         map.PS0 = poison_export
     end
     local dec_name = map.DEC0
-    map.ERR_PAYLOAD  = encode_str_expr(RAW_STRS.ERR_PAYLOAD,  dec_name, prng, base_k, step_k)
-    map.ERR_RUNTIME  = encode_str_expr(RAW_STRS.ERR_RUNTIME,  dec_name, prng, base_k, step_k)
-    map.ERR_NO_YIELD = encode_str_expr(RAW_STRS.ERR_NO_YIELD, dec_name, prng, base_k, step_k)
-    map.ERR_UNAVAIL  = encode_str_expr(RAW_STRS.ERR_UNAVAIL,  dec_name, prng, base_k, step_k)
+    local err_src = (options.NeutralErrors == true) and NEUTRAL_STRS or RAW_STRS
+    map.ERR_PAYLOAD  = encode_str_expr(err_src.ERR_PAYLOAD,  dec_name, prng, base_k, step_k)
+    map.ERR_RUNTIME  = encode_str_expr(err_src.ERR_RUNTIME,  dec_name, prng, base_k, step_k)
+    map.ERR_NO_YIELD = encode_str_expr(err_src.ERR_NO_YIELD, dec_name, prng, base_k, step_k)
+    map.ERR_UNAVAIL  = encode_str_expr(err_src.ERR_UNAVAIL,  dec_name, prng, base_k, step_k)
     local needles_enc = {}
     for i = 1, #RAW_NEEDLES do
         needles_enc[i] = encode_str_expr(RAW_NEEDLES[i], dec_name, prng, base_k, step_k)
