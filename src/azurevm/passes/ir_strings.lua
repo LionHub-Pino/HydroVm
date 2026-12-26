@@ -7,12 +7,18 @@ local IR = require("azurevm.compiler.ir")
 local IrStrings = {}
 
 local function is_sensitive_str(s)
-    if #s < 6 then return false end
+    if #s < 3 then return false end
     local low = s:lower()
     if low:find("https?://") or low:find("wss?://") then return true end
-    if low:find("discord", 1, true) and low:find("webhook", 1, true) then return true end
-    if low:find("pastefy%.app/") or low:find("api_key") or low:find("x%-api%-key") then return true end
-    if low:find("bearer ", 1, true) or low:find("token=", 1, true) then return true end
+    if low:find("discord", 1, true) or low:find("webhook", 1, true) then return true end
+    if low:find("roblox", 1, true) or low:find("secret", 1, true) or low:find("apikey", 1, true) then return true end
+    if low:find("auth", 1, true) or low:find("github", 1, true) or low:find("raw.githubusercontent", 1, true) then return true end
+    if low:find("pastefy%.app/") or low:find("api_key") or low:find("x%-api%-key") or low:find("x%-admin%-token") then return true end
+    if low:find("bearer", 1, true) or low:find("cookie", 1, true) or low:find("jwt", 1, true) or low:find("session", 1, true) then return true end
+    if low:find("token=", 1, true) or low:find("authorization", 1, true) then return true end
+    if low:find("/loader/", 1, true) or low:find("/api/session/", 1, true) or low:find("/api/challenge/", 1, true) or low:find("/api/account/", 1, true) then return true end
+    if low:find("rbxanalyticsservice", 1, true) or low:find("getclientid", 1, true) or low:find("getgenv", 1, true) or low:find("httpget", 1, true) then return true end
+    if low:find("hydro_", 1, true) or low:find("lph_", 1, true) or low:find("script_key", 1, true) or low:find("pinoazure", 1, true) then return true end
     return false
 end
 
@@ -23,7 +29,8 @@ local function prune_unused_str_constants(proto)
         local inst = insns[i]
         local op = inst.op
         if op == "LOADK" or op == "GETGLOBAL" or op == "SETGLOBAL"
-           or op == "LOADK_SETTABLE" or op == "GETGLOBAL_CALL" then
+           or op == "LOADK_SETTABLE" or op == "GETGLOBAL_CALL"
+           or op == "LOADK_ADD" or op == "GETTABLE_ADD" then
             if inst.bx ~= nil then used[inst.bx] = true end
         end
         if inst.kb and inst.b ~= nil then used[inst.b] = true end
@@ -79,15 +86,17 @@ function IrStrings.run(module, seed, opts)
 
             if inst.op == "LOADK" and inst.bx ~= nil and proto.constants[inst.bx + 1] and not inst._str_internal then
                 local k = proto.constants[inst.bx + 1]
-                if k.kind == "str" and ((inst._force_split and #k.val >= 2) or (#k.val >= min_len and (is_sensitive_str(k.val) or rand_float() <= threshold))) then
+                local skip_strxor = (inst._strxor_v59 and #k.val <= 4)
+                if k.kind == "str" and not skip_strxor and ((inst._force_split and #k.val >= 2) or is_sensitive_str(k.val) or (#k.val >= min_len and not opts.SensitiveOnly and rand_float() <= threshold)) then
                     local s = k.val
                     local len = #s
                     if is_sensitive_str(s) and proto.max_stack < 240 then
-                        -- Micro-slice sensitive URLs/tokens into 2..4 byte fragments (zero domain/path substrings)
+                        -- Micro-slice sensitive URLs/tokens into 2..4 byte fragments (always >= 2 slices so short keywords split)
                         local slices = {}
                         local pos = 1
                         while pos <= len do
                             local step = rand_int(2, 4)
+                            if pos == 1 and len >= 2 and step >= len then step = math.floor(len / 2) end
                             if pos + step - 1 > len then step = len - pos + 1 end
                             slices[#slices + 1] = s:sub(pos, pos + step - 1)
                             pos = pos + step

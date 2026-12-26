@@ -43,18 +43,30 @@ local function flatten_proto(proto, rand_int, prng)
     local n_blocks = #blocks
     local insns = proto.instructions
 
-    -- Assign strictly unique random state IDs and constant indices
+    -- Assign strictly unique random 20-bit state IDs and constant indices
     local state_ids = {}
     local state_k_idxs = {}
     local used = {}
     for b_i = 1, n_blocks do
         local sid
         repeat
-            sid = rand_int(100, 99999)
+            sid = rand_int(1000, 1048575)
         until not used[sid]
         used[sid] = true
         state_ids[b_i] = sid
         state_k_idxs[b_i] = IR.add_constant(proto, "num", sid)
+    end
+    local decoy_ids = {}
+    local decoy_k_idxs = {}
+    local n_decoys = math.min(4, math.max(2, math.floor(n_blocks / 3)))
+    for d_i = 1, n_decoys do
+        local sid
+        repeat
+            sid = rand_int(1000, 1048575)
+        until not used[sid]
+        used[sid] = true
+        decoy_ids[d_i] = sid
+        decoy_k_idxs[d_i] = IR.add_constant(proto, "num", sid)
     end
     proto._cff_states = state_ids
 
@@ -165,7 +177,27 @@ local function flatten_proto(proto, rand_int, prng)
     end
 
     -- Safety fallback return (unreachable under valid states)
-    new_insns[#new_insns + 1] = IR.make_insn("RETURN", { a = 0, b = 1 })
+    local trap_pc = #new_insns + 1
+    new_insns[trap_pc] = IR.make_insn("RETURN", { a = 0, b = 1 })
+
+    -- Append decoy state entries referencing trap_pc to hinder static CFG reconstruction
+    for d_i = 1, #decoy_k_idxs do
+        new_insns[#new_insns + 1] = IR.make_insn("LOADK", {
+            a = cmp_reg,
+            bx = decoy_k_idxs[d_i],
+        })
+        new_insns[#new_insns + 1] = IR.make_insn("EQ", {
+            a = 1,
+            b = state_reg,
+            kb = false,
+            c = cmp_reg,
+            kc = false,
+        })
+        local dj_pc = #new_insns + 1
+        new_insns[dj_pc] = IR.make_insn("JMP", {
+            sbx = trap_pc - (dj_pc + 1),
+        })
+    end
 
     proto.instructions = new_insns
     proto._cff_flattened = true

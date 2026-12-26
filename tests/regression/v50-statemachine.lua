@@ -1,4 +1,5 @@
 -- HydroVm v5.0 (HydroMax) State-Machine Backend Regression Test
+package.path = "./src/?.lua;./src/?/init.lua;" .. package.path
 local Pipeline = require("azurevm.pipeline")
 local Presets  = require("presets")
 

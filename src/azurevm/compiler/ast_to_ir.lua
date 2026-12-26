@@ -4,8 +4,69 @@
 -- Pure Lua 5.1 / LuaJIT compatible (zero bit/bit32, zero loadstring)
 
 local IR = require("azurevm.compiler.ir")
+local Seed = require("azurevm.frontend.seed")
+local Parser = require("azurevm.frontend.parser")
 
 local AstToIR = {}
+
+local IR_MACROS = {
+    HYDRO_ENCSTR = true, LPH_ENCSTR = true,
+    HYDRO_NUMENC = true, LPH_NUMENC = true,
+    HYDRO_OPAQUE = true, LPH_OPAQUE = true,
+    HYDRO_NO_VIRTUALIZE = true, LPH_NO_VIRTUALIZE = true,
+    HYDRO_JIT = true, LPH_JIT = true,
+    HYDRO_JIT_MAX = true, LPH_JIT_MAX = true,
+    HYDRO_ASSUME = true, LPH_ASSUME = true,
+    HYDRO_HASH = true, LPH_HASH = true,
+    HYDRO_SPLITSTR = true, LPH_SPLITSTR = true,
+    HYDRO_BYTES = true, LPH_BYTES = true,
+    HYDRO_TRY = true, LPH_TRY = true,
+    HYDRO_ENCFUNC = true, LPH_ENCFUNC = true,
+    HYDRO_STRXOR = true, LPH_STRXOR = true,
+    HYDRO_ANTIDEBUG = true, LPH_ANTIDEBUG = true,
+    HYDRO_SECURE_EQ = true, LPH_SECURE_EQ = true,
+    HYDRO_OBF_NUM = true, LPH_OBF_NUM = true,
+}
+
+local ANTIDEBUG_SRC = [[return function()
+    if type(debug) == "table" and type(debug.gethook) == "function" then
+        local ok, hk = pcall(debug.gethook)
+        if ok and hk ~= nil then return false end
+    end
+    if type(iscclosure) == "function" then
+        local o1, r1 = pcall(iscclosure, pcall)
+        if not o1 or r1 ~= true then return false end
+        local o2, r2 = pcall(iscclosure, string.byte)
+        if not o2 or r2 ~= true then return false end
+    end
+    if type(islclosure) == "function" then
+        local probe = function() end
+        local o3, r3 = pcall(islclosure, probe)
+        if not o3 or r3 ~= true then return false end
+        local o4, r4 = pcall(islclosure, pcall)
+        if o4 and r4 == true then return false end
+    end
+    return true
+end]]
+
+local SECURE_EQ_SRC = [[return function(a, b)
+    if type(a) ~= type(b) then return false end
+    if type(a) ~= "string" then return a == b end
+    local la, lb = #a, #b
+    local diff = la - lb
+    if diff < 0 then diff = -diff end
+    local m = la > lb and la or lb
+    local sb = string.byte
+    for i = 1, m do
+        local ba = i <= la and sb(a, i) or 0
+        local bb = i <= lb and sb(b, i) or 0
+        local d = ba - bb
+        if d < 0 then d = -d end
+        diff = diff + d
+    end
+    return diff == 0
+end]]
+
 
 local function scope_top_reg(cs)
     local n = #cs.scopes
@@ -104,7 +165,12 @@ local function pop_scope(cs)
 end
 
 local function emit(cs, op, fields)
-    return IR.emit(cs.proto, cs.cur_block, op, fields)
+    local insn = IR.emit(cs.proto, cs.cur_block, op, fields)
+    if fields then
+        if fields._force_split then insn._force_split = true end
+        if fields._strxor_v59 then insn._strxor_v59 = true end
+    end
+    return insn
 end
 
 local function switch_block(cs, block)
@@ -228,6 +294,16 @@ local compile_cond
 local lower_stmt
 local lower_block
 local lower_function_body
+
+local function get_shared_macro_proto(cs, key, src)
+    local m = cs.module
+    if not m[key] then
+        local chunk = Parser.parse(src)
+        local fn_node = chunk.body.laststat.exprs[1]
+        m[key] = lower_function_body(m, nil, fn_node.params, fn_node.is_vararg, fn_node.body)
+    end
+    return m[key]
+end
 
 local function compile_rk(cs, expr)
     local kind = expr_const_args(expr)
@@ -574,9 +650,286 @@ lower_expr = function(cs, expr, dest_reg, expected_n)
                         emit(cs, "LOADK", { a = dest_reg, bx = k_idx })
                         return
                     end
-                elseif mname == "HYDRO_OPAQUE" or mname == "LPH_OPAQUE" or mname == "HYDRO_NO_VIRTUALIZE" or mname == "LPH_NO_VIRTUALIZE" then
+                elseif mname == "HYDRO_OPAQUE" or mname == "LPH_OPAQUE" or mname == "HYDRO_NO_VIRTUALIZE" or mname == "LPH_NO_VIRTUALIZE"
+                    or mname == "HYDRO_JIT" or mname == "LPH_JIT" or mname == "HYDRO_JIT_MAX" or mname == "LPH_JIT_MAX" then
                     if expr.args and expr.args[1] then
                         lower_expr(cs, expr.args[1], dest_reg, expected_n)
+                        return
+                    end
+                elseif mname == "HYDRO_ASSUME" or mname == "LPH_ASSUME" then
+                    emit(cs, "LOADBOOL", { a = dest_reg, b = 1, c = 0 })
+                    return
+                elseif mname == "HYDRO_HASH" or mname == "LPH_HASH" then
+                    local arg = expr.args and expr.args[1]
+                    if arg and arg.type == "String" then
+                        local hs = arg.val
+                        local h = 216613626
+                        for hi = 1, #hs do
+                            h = (h * 131 + hs:byte(hi) + hi) % 2147483647
+                        end
+                        local k_idx = IR.add_constant(cs.proto, "num", h)
+                        emit(cs, "LOADK", { a = dest_reg, bx = k_idx })
+                        return
+                    end
+                elseif mname == "HYDRO_SPLITSTR" or mname == "LPH_SPLITSTR" then
+                    local arg = expr.args and expr.args[1]
+                    if arg and arg.type == "String" then
+                        local sv = arg.val
+                        if #sv <= 1 then
+                            local k_idx = add_expr_constant(cs.proto, arg)
+                            emit(cs, "LOADK", { a = dest_reg, bx = k_idx, _force_split = true })
+                            return
+                        end
+                        local nparts = (#sv >= 12) and 4 or ((#sv >= 6) and 3 or 2)
+                        local step = math.ceil(#sv / nparts)
+                        local parts = {}
+                        local pos = 1
+                        while pos <= #sv do
+                            parts[#parts + 1] = sv:sub(pos, pos + step - 1)
+                            pos = pos + step
+                        end
+                        local saved_free = cs.free_reg
+                        local base = saved_free
+                        for pi = 1, #parts do
+                            local r_p = alloc_reg(cs)
+                            local k_idx = IR.add_constant(cs.proto, "str", parts[pi])
+                            emit(cs, "LOADK", { a = r_p, bx = k_idx, _force_split = true })
+                        end
+                        emit(cs, "CONCAT", { a = dest_reg, b = base, c = base + #parts - 1 })
+                        cs.free_reg = saved_free
+                        return
+                    end
+                elseif mname == "HYDRO_BYTES" or mname == "LPH_BYTES" then
+                    local arg = expr.args and expr.args[1]
+                    if arg and arg.type == "String" then
+                        local sv = arg.val
+                        if #sv == 0 then
+                            local k_idx = IR.add_constant(cs.proto, "str", "")
+                            emit(cs, "LOADK", { a = dest_reg, bx = k_idx })
+                            return
+                        end
+                        if #sv <= 120 then
+                            local saved_free = cs.free_reg
+                            local call_base = alloc_reg(cs)
+                            local k_str = IR.add_constant(cs.proto, "str", "string")
+                            local k_chr = IR.add_constant(cs.proto, "str", "char")
+                            emit(cs, "GETGLOBAL", { a = call_base, bx = k_str })
+                            local rk_chr = IR.add_constant(cs.proto, "str", "char")
+                            emit(cs, "GETTABLE", { a = call_base, b = call_base, c = rk_chr, kc = true })
+                            for bi = 1, #sv do
+                                local rb = alloc_reg(cs)
+                                local kb = IR.add_constant(cs.proto, "num", sv:byte(bi))
+                                emit(cs, "LOADK", { a = rb, bx = kb })
+                            end
+                            emit(cs, "CALL", { a = call_base, b = #sv + 1, c = 2 })
+                            if dest_reg ~= call_base then
+                                emit(cs, "MOVE", { a = dest_reg, b = call_base })
+                            end
+                            cs.free_reg = saved_free
+                            return
+                        end
+                        local k_idx = add_expr_constant(cs.proto, arg)
+                        emit(cs, "LOADK", { a = dest_reg, bx = k_idx, _force_split = true })
+                        return
+                    end
+                elseif mname == "HYDRO_TRY" or mname == "LPH_TRY" then
+                    if expr.args and #expr.args >= 1 then
+                        local saved_free = cs.free_reg
+                        local call_base = dest_reg
+                        local need_move = false
+                        if (expected_n == 1 or expected_n == 0) and dest_reg < cs.free_reg - 1 then
+                            call_base = alloc_reg(cs)
+                            need_move = (expected_n == 1)
+                        else
+                            if call_base + 1 > cs.free_reg then
+                                cs.free_reg = call_base + 1
+                                if cs.free_reg > cs.proto.max_stack then cs.proto.max_stack = cs.free_reg end
+                            end
+                        end
+                        local k_pcall = IR.add_constant(cs.proto, "str", "pcall")
+                        emit(cs, "GETGLOBAL", { a = call_base, bx = k_pcall })
+                        lower_call_args(cs, call_base, call_base + 1, expr.args, false, expected_n)
+                        if need_move then
+                            emit(cs, "MOVE", { a = dest_reg, b = call_base })
+                        end
+                        cs.free_reg = saved_free
+                        return
+                    end
+                elseif mname == "HYDRO_STRXOR" or mname == "LPH_STRXOR" then
+                    local arg = expr.args and expr.args[1]
+                    if arg and arg.type == "String" then
+                        local sv = arg.val
+                        local len = #sv
+                        if len == 0 then
+                            local k_idx = IR.add_constant(cs.proto, "str", "")
+                            emit(cs, "LOADK", { a = dest_reg, bx = k_idx })
+                            return
+                        end
+                        -- HydroVm v5.9: Direct CBC-ready 2..4 byte slices (zero dynamic string.char in IR)
+                        local prng = cs.module._prng
+                        local slices = {}
+                        local pos = 1
+                        while pos <= len do
+                            local step = prng:range(2, 4)
+                            if pos == 1 and len >= 2 and step >= len then step = math.floor(len / 2) end
+                            if pos + step - 1 > len then step = len - pos + 1 end
+                            slices[#slices + 1] = sv:sub(pos, pos + step - 1)
+                            pos = pos + step
+                        end
+                        local n_slices = #slices
+                        if n_slices == 1 then
+                            local k_idx = IR.add_constant(cs.proto, "str", slices[1])
+                            emit(cs, "LOADK", { a = dest_reg, bx = k_idx, _force_split = true, _strxor_v59 = true })
+                            return
+                        end
+                        local saved_free = cs.free_reg
+                        local base = alloc_regs(cs, math.min(6, n_slices))
+                        local idx = 1
+                        local first_cnt = math.min(6, n_slices)
+                        for j = 1, first_cnt do
+                            local ks = IR.add_constant(cs.proto, "str", slices[idx])
+                            idx = idx + 1
+                            emit(cs, "LOADK", { a = base + j - 1, bx = ks, _force_split = true, _strxor_v59 = true })
+                        end
+                        local dest = (idx > n_slices) and dest_reg or base
+                        emit(cs, "CONCAT", { a = dest, b = base, c = base + first_cnt - 1 })
+                        while idx <= n_slices do
+                            local cnt = math.min(5, n_slices - idx + 1)
+                            for j = 1, cnt do
+                                local ks = IR.add_constant(cs.proto, "str", slices[idx])
+                                idx = idx + 1
+                                emit(cs, "LOADK", { a = base + j, bx = ks, _force_split = true, _strxor_v59 = true })
+                            end
+                            local batch_dest = (idx > n_slices) and dest_reg or base
+                            emit(cs, "CONCAT", { a = batch_dest, b = base, c = base + cnt })
+                        end
+                        cs.free_reg = saved_free
+                        return
+                    end
+                elseif mname == "HYDRO_ANTIDEBUG" or mname == "LPH_ANTIDEBUG" then
+                    local shared_p = get_shared_macro_proto(cs, "_shared_antidebug_proto", ANTIDEBUG_SRC)
+                    local child_idx = IR.add_child(cs.proto, shared_p.id)
+                    local saved_free = cs.free_reg
+                    local call_base = dest_reg
+                    local need_move = false
+                    if (expected_n == 1 or expected_n == 0) and dest_reg < cs.free_reg - 1 then
+                        call_base = alloc_reg(cs)
+                        need_move = (expected_n == 1)
+                    else
+                        if call_base + 1 > cs.free_reg then
+                            cs.free_reg = call_base + 1
+                            if cs.free_reg > cs.proto.max_stack then cs.proto.max_stack = cs.free_reg end
+                        end
+                    end
+                    emit(cs, "CLOSURE", { a = call_base, bx = child_idx })
+                    lower_call_args(cs, call_base, call_base + 1, {}, false, expected_n)
+                    if need_move then
+                        emit(cs, "MOVE", { a = dest_reg, b = call_base })
+                    end
+                    cs.free_reg = saved_free
+                    return
+                elseif mname == "HYDRO_SECURE_EQ" or mname == "LPH_SECURE_EQ" then
+                    if expr.args and #expr.args >= 2 then
+                        local shared_p = get_shared_macro_proto(cs, "_shared_secure_eq_proto", SECURE_EQ_SRC)
+                        local child_idx = IR.add_child(cs.proto, shared_p.id)
+                        local saved_free = cs.free_reg
+                        local call_base = dest_reg
+                        local need_move = false
+                        if (expected_n == 1 or expected_n == 0) and dest_reg < cs.free_reg - 1 then
+                            call_base = alloc_reg(cs)
+                            need_move = (expected_n == 1)
+                        else
+                            if call_base + 1 > cs.free_reg then
+                                cs.free_reg = call_base + 1
+                                if cs.free_reg > cs.proto.max_stack then cs.proto.max_stack = cs.free_reg end
+                            end
+                        end
+                        emit(cs, "CLOSURE", { a = call_base, bx = child_idx })
+                        lower_call_args(cs, call_base, call_base + 1, { expr.args[1], expr.args[2] }, false, expected_n)
+                        if need_move then
+                            emit(cs, "MOVE", { a = dest_reg, b = call_base })
+                        end
+                        cs.free_reg = saved_free
+                        return
+                    end
+                elseif mname == "HYDRO_OBF_NUM" or mname == "LPH_OBF_NUM" then
+                    local arg = expr.args and expr.args[1]
+                    if arg then
+                        local num_val
+                        local is_neg_zero = false
+                        if arg.type == "Number" then
+                            num_val = arg.val
+                            is_neg_zero = (arg.is_neg_zero == true) or (num_val == 0 and (1 / num_val) == -math.huge)
+                        elseif arg.type == "UnOp" and arg.op == "-" and arg.operand and arg.operand.type == "Number" then
+                            num_val = -arg.operand.val
+                            is_neg_zero = (num_val == 0 and (1 / num_val) == -math.huge)
+                        end
+                        if num_val ~= nil then
+                            if is_neg_zero or num_val ~= num_val or num_val == math.huge or num_val == -math.huge
+                                or num_val ~= math.floor(num_val) or math.abs(num_val) > 67108864 then
+                                local k_idx = IR.add_constant(cs.proto, "num", num_val, is_neg_zero)
+                                emit(cs, "LOADK", { a = dest_reg, bx = k_idx })
+                            else
+                                local prng = cs.module._prng
+                                local mode = (math.abs(num_val) <= 1000000) and prng:range(1, 4) or prng:range(1, 3)
+                                local saved_free = cs.free_reg
+                                local r1 = alloc_reg(cs)
+                                local r2 = alloc_reg(cs)
+                                if mode == 1 then
+                                    -- Additive: (a + b) - ((a + b) - n)
+                                    local a = prng:range(101, 50000)
+                                    local b = prng:range(101, 50000)
+                                    local c = (a + b) - num_val
+                                    local ka = IR.add_constant(cs.proto, "num", a)
+                                    local kb = IR.add_constant(cs.proto, "num", b)
+                                    local kc = IR.add_constant(cs.proto, "num", c)
+                                    emit(cs, "LOADK", { a = r1, bx = ka })
+                                    emit(cs, "LOADK", { a = r2, bx = kb })
+                                    emit(cs, "ADD", { a = r1, b = r1, c = r2 })
+                                    emit(cs, "LOADK", { a = r2, bx = kc })
+                                    emit(cs, "SUB", { a = dest_reg, b = r1, c = r2 })
+                                elseif mode == 2 then
+                                    -- Subtractive: ((n - a) + b) + (a - b)
+                                    local a = prng:range(101, 50000)
+                                    local b = prng:range(101, 50000)
+                                    local k1 = IR.add_constant(cs.proto, "num", num_val - a)
+                                    local k2 = IR.add_constant(cs.proto, "num", b)
+                                    local k3 = IR.add_constant(cs.proto, "num", a - b)
+                                    emit(cs, "LOADK", { a = r1, bx = k1 })
+                                    emit(cs, "LOADK", { a = r2, bx = k2 })
+                                    emit(cs, "ADD", { a = r1, b = r1, c = r2 })
+                                    emit(cs, "LOADK", { a = r2, bx = k3 })
+                                    emit(cs, "ADD", { a = dest_reg, b = r1, c = r2 })
+                                elseif mode == 3 then
+                                    -- Distributive: ((n * m + c) - c) / m
+                                    local factors = { 2, 3, 5, 7, 11, 13 }
+                                    local m = factors[prng:range(1, #factors)]
+                                    local c = prng:range(101, 50000)
+                                    local k1 = IR.add_constant(cs.proto, "num", num_val * m + c)
+                                    local k2 = IR.add_constant(cs.proto, "num", c)
+                                    local k3 = IR.add_constant(cs.proto, "num", m)
+                                    emit(cs, "LOADK", { a = r1, bx = k1 })
+                                    emit(cs, "LOADK", { a = r2, bx = k2 })
+                                    emit(cs, "SUB", { a = r1, b = r1, c = r2 })
+                                    emit(cs, "LOADK", { a = r2, bx = k3 })
+                                    emit(cs, "DIV", { a = dest_reg, b = r1, c = r2 })
+                                else
+                                    -- Difference of squares: ((n + a)^2 - (n^2 + a^2)) / (2 * a)
+                                    local a = prng:range(3, 29)
+                                    local k1 = IR.add_constant(cs.proto, "num", (num_val + a) * (num_val + a))
+                                    local k2 = IR.add_constant(cs.proto, "num", num_val * num_val + a * a)
+                                    local k3 = IR.add_constant(cs.proto, "num", 2 * a)
+                                    emit(cs, "LOADK", { a = r1, bx = k1 })
+                                    emit(cs, "LOADK", { a = r2, bx = k2 })
+                                    emit(cs, "SUB", { a = r1, b = r1, c = r2 })
+                                    emit(cs, "LOADK", { a = r2, bx = k3 })
+                                    emit(cs, "DIV", { a = dest_reg, b = r1, c = r2 })
+                                end
+                                cs.free_reg = saved_free
+                            end
+                            return
+                        end
+                        lower_expr(cs, arg, dest_reg, 1)
                         return
                     end
                 elseif mname == "HYDRO_ENCFUNC" or mname == "LPH_ENCFUNC" then
@@ -585,15 +938,34 @@ lower_expr = function(cs, expr, dest_reg, expected_n)
                     if fn_arg and fn_arg.type == "Function" and key_arg and (key_arg.type == "String" or key_arg.type == "Number") then
                         local child_proto = lower_function_body(cs.module, cs, fn_arg.params, fn_arg.is_vararg, fn_arg.body)
                         local ks = tostring(key_arg.val)
-                        local kh = 5381
+                        local prng = cs.module._prng
+                        local init = prng:range(10000000, 999999999)
+                        local mul = prng:range(10007, 999983)
+                        if mul % 2 == 0 then mul = mul + 1 end
+                        local bm = prng:range(19, 251)
+                        if bm % 2 == 0 then bm = bm + 1 end
+                        local im = prng:range(7, 97)
+                        if im % 2 == 0 then im = im + 1 end
+                        local mod = 2147483647
+                        local kh_cfg = init % mod
+                        local kh_legacy = 216613626
                         for ki = 1, #ks do
-                            kh = (kh * 33 + ks:byte(ki)) % 4294967296
+                            local byte_v = ks:byte(ki)
+                            kh_cfg = (kh_cfg * mul + byte_v * bm + ki * im) % mod
+                            kh_legacy = (kh_legacy * 65599 + byte_v * 131 + ki * 17) % 2147483647
                         end
-                        child_proto.enc_key_hash = kh
+                        -- enc_key_hash kept for legacy generator.lua/encoder.lua; StateMachine consumes enc_key_cfg
+                        child_proto.enc_key_hash = kh_legacy
+                        child_proto.enc_key_cfg = { init = init, mul = mul, bm = bm, im = im, mod = mod, hash = kh_cfg }
                         local child_idx = IR.add_child(cs.proto, child_proto.id)
                         local saved_free = cs.free_reg
                         local r_key = alloc_reg(cs)
-                        lower_expr(cs, key_arg, r_key, 1)
+                        if key_arg.type == "String" then
+                            local k_idx = add_expr_constant(cs.proto, key_arg)
+                            emit(cs, "LOADK", { a = r_key, bx = k_idx, _force_split = true })
+                        else
+                            lower_expr(cs, key_arg, r_key, 1)
+                        end
                         emit(cs, "CLOSURE", { a = dest_reg, bx = child_idx, c = r_key, kb = true })
                         cs.free_reg = saved_free
                         return
@@ -970,7 +1342,9 @@ lower_stmt = function(cs, stmt)
         compile_cond(cs, stmt.cond, body_block, exit_block)
         cs.loop_stack[#cs.loop_stack + 1] = {
             break_block = exit_block.id,
+            continue_block = cond_block.id,
             outer_scope_depth = #cs.scopes,
+            continue_scope_depth = #cs.scopes,
         }
         switch_block(cs, body_block)
         lower_block(cs, stmt.block, false)
@@ -981,6 +1355,7 @@ lower_stmt = function(cs, stmt)
         switch_block(cs, exit_block)
     elseif t == "Repeat" then
         local body_block = IR.new_block(cs.proto, "repeat_body")
+        local cond_eval_block = IR.new_block(cs.proto, "repeat_cond")
         local cond_true_block = IR.new_block(cs.proto, "repeat_true")
         local cond_false_block = IR.new_block(cs.proto, "repeat_false")
         local exit_block = IR.new_block(cs.proto, "repeat_exit")
@@ -988,10 +1363,16 @@ lower_stmt = function(cs, stmt)
         switch_block(cs, body_block)
         cs.loop_stack[#cs.loop_stack + 1] = {
             break_block = exit_block.id,
+            continue_block = cond_eval_block.id,
             outer_scope_depth = #cs.scopes,
+            continue_scope_depth = #cs.scopes + 1,
         }
         local repeat_scope = push_scope(cs)
         lower_block_statements(cs, stmt.block)
+        if not cs.cur_block.terminated then
+            emit(cs, "JMP", { target_block = cond_eval_block.id })
+        end
+        switch_block(cs, cond_eval_block)
         if not cs.cur_block.terminated then
             -- Evaluate until condition INSIDE repeat_scope!
             compile_cond(cs, stmt.cond, cond_true_block, cond_false_block)
@@ -1054,7 +1435,9 @@ lower_stmt = function(cs, stmt)
 
         cs.loop_stack[#cs.loop_stack + 1] = {
             break_block = exit_block.id,
+            continue_block = cond_block.id,
             outer_scope_depth = #cs.scopes,
+            continue_scope_depth = #cs.scopes,
         }
 
         switch_block(cs, body_block)
@@ -1092,7 +1475,9 @@ lower_stmt = function(cs, stmt)
 
         cs.loop_stack[#cs.loop_stack + 1] = {
             break_block = exit_block.id,
+            continue_block = cond_block.id,
             outer_scope_depth = #cs.scopes,
+            continue_scope_depth = #cs.scopes,
         }
 
         switch_block(cs, body_block)
@@ -1181,7 +1566,9 @@ lower_stmt = function(cs, stmt)
         if ne == 0 then
             emit_pending_close(cs, cs.scopes)
             emit(cs, "RETURN", { a = 0, b = 1 })
-        elseif ne == 1 and (exprs[1].type == "Call" or exprs[1].type == "MethodCall") then
+        elseif ne == 1 and (exprs[1].type == "Call" or exprs[1].type == "MethodCall") and not (
+            exprs[1].type == "Call" and exprs[1].func.type == "Name" and resolve_var(cs, exprs[1].func.name).kind == "global" and IR_MACROS[exprs[1].func.name]
+        ) then
             local call_expr = exprs[1]
             local call_base = cs.free_reg
             if call_expr.type == "Call" then
@@ -1244,6 +1631,17 @@ lower_stmt = function(cs, stmt)
         end
         emit_pending_close(cs, close_scopes)
         emit(cs, "JMP", { target_block = loop.break_block })
+    elseif t == "Continue" then
+        if #cs.loop_stack == 0 then
+            error("AstToIR: 'continue' outside loop")
+        end
+        local loop = cs.loop_stack[#cs.loop_stack]
+        local close_scopes = {}
+        for i = (loop.continue_scope_depth or loop.outer_scope_depth) + 1, #cs.scopes do
+            close_scopes[#close_scopes + 1] = cs.scopes[i]
+        end
+        emit_pending_close(cs, close_scopes)
+        emit(cs, "JMP", { target_block = loop.continue_block })
     else
         error("AstToIR: unknown Stmt type " .. tostring(t))
     end
@@ -1307,6 +1705,7 @@ function AstToIR.compile(ast, seed)
         error("AstToIR.compile: expected canonical Chunk AST")
     end
     local module = IR.new_module(seed)
+    module._prng = Seed.new(type(seed) == "number" and seed or 55055)
     lower_function_body(module, nil, {}, true, ast.body)
     return module
 end

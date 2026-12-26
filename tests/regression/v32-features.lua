@@ -3,6 +3,7 @@
 -- 2. Macros: HYDRO_LINE, HYDRO_ENCSTR, HYDRO_NUMENC, HYDRO_OPAQUE, HYDRO_NO_VIRTUALIZE, HYDRO_ENCFUNC
 -- 3. HARDCODE_GLOBALS: sealed stdlib immune to post-load _G tampering
 
+package.path = "./src/?.lua;./src/?/init.lua;" .. package.path
 local Pipeline = require("azurevm.pipeline")
 local Presets  = require("presets")
 

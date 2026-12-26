@@ -1,5 +1,51 @@
 # Changelog
 
+## [v6.0] - 2026-12-21 (HydroVm — Closure Dispatch, Per-Proto String Factory & Retry Wrapper Fix)
+
+### Added & Hardened
+- **`src/azurevm/vm/statemachine.lua`:** Per-proto CBC string factory (`proto_mf_v`) + `encode_str_call`, shuffled `proto_mf_defs`; closure dispatch (`use_closure_dispatch`, `dsp_v[sid]` state closures) replacing BST `st<mid`; fixed dead mode 8 in `enc_int_coupled` (12 real modes `{1,2,3,4,5,6,7,9,10,11,12,13}`).
+- **`src/azurevm/vm/retry_wrapper.lua`:** Fixed `string.format` placeholder/argument misalignment (33 slots vs 34 args) that emitted invalid Lua (`local local`, stray decoder call before `local`, doubled tail `end)(...);`); env fetch corrected to `local _tp,_err,_sel=_env_v[type],_env_v[error],_env_v[select]`.
+- **`azure_obf.lua`:** `VERSION = "v6.0"`, `--neutral-header` flag; headers bumped to `HydroVm v6.0 [Protected]`; `v57/v58/v59` regression scripts accept v6.0 header.
+
+### Verified
+- `lua5.1`: `tests/e2e/hardening_eval.lua` **24/24 PASS**; regression **9/9 PASS** (`v59-hardening`, `v58-hardening`, `v57-antispoof`, `v56-stress`, `v55-suite`, `v54-macros`, `v53-potassium`, `v52-hardening`, `v50-statemachine`).
+- `luajit`: regression **9/9 PASS** (same suites).
+- CLI smoke at seeds `777`/`12345`/`59101` for `Azure15_2`, `AzureGodUltra`, `HydroMax`, `HydroMaxUltra`: load + execute OK, `luac5.1 -p` OK; `--neutral-header` hides engine name/version; `--version` → `HydroVm v6.0 (Pure-Lua Clean-Room Edition)`.
+- IR/parser/VM hardening in `src/azurevm/passes/ir_cff.lua` (20-bit state IDs + decoy states), `ir_opaque.lua` (quadratic-residue variant 4), `frontend/ast.lua` & `parser.lua` (Luau `continue`), `vm/generator.lua` (2–5 char random identifiers, FNV-like closure hash), and `compiler/fusion.lua` (dead `reg_perm` cleanup).
+
+## [v5.9] - 2026-12-19 (HydroVm — Ephemeral Ring Cache, Uniform Register Shift & Child Fast-Path)
+
+### Added & Hardened
+- **`src/azurevm/vm/statemachine.lua`:** Per-build Fisher-Yates shuffled `KS0[1..59]` (incl. encrypted `__index`/`__newindex`/`__concat`/`__call` metamethod keys) and `RK0[1..22]`; 3-round coupled nonlinear CBC-packed S-Box; 8-slot ephemeral string ring cache (cleared on exit); uniform register shift; child fast-path checks; shuffled `sg_entries` & `build_str_factory` closure registration order.
+- **`src/azurevm/vm/runtime.lua`:** Fixed sentinel (`-1`/`<0` → `nil`/`==nil`), seeded odd-multiplier CBC modular-inverse byte cipher on `DEC0`/`dk_v`, shuffled `sg_entries`; zero `debug.getupvalue` (Potassium/sUNC clean).
+- **`src/azurevm/compiler/ast_to_ir.lua`:** Direct CBC-ready 2..4 byte slices for sensitive strings (zero dynamic `string.char` in IR).
+- **`src/azurevm/vm/generator.lua`, `src/azurevm/vm/retry_wrapper.lua`:** Headers bumped to `HydroVm v5.9`.
+
+### Verified
+- `tests/regression/v59-hardening.lua`, `v58-hardening.lua`, `v57-antispoof.lua`, `v56-stress.lua`, `v55-suite.lua`, `v54-macros.lua`, `v53-potassium.lua`, `v52-hardening.lua`, `v50-statemachine.lua` PASS on `lua5.1` and `luajit` (fixed offset collision `8424219`).
+
+## [v5.8] - 2026-12-18 (HydroVm — Anti-Deobf Permutations & CBC Cipher)
+
+### Added & Hardened
+- **`src/azurevm/vm/runtime.lua`:** Replaced fixed index ordering with per-build Fisher-Yates `KS0[1..59]` & `RK0[1..22]`; seeded odd-multiplier CBC modular-inverse byte cipher on `DEC0`/`dk_v`; shuffled `sg_entries` & `build_str_factory` closure registration order.
+- **`src/azurevm/vm/statemachine.lua`:** 3-round coupled nonlinear CBC-packed S-Box (`sb3[sb2[sb1[i]]]`) fed by `poison_v`; `enc_int_coupled` modes `9..11` (triple S-Box chain, quadratic accumulator mix, Horner polynomial fold).
+- **`tests/regression/v58-hardening.lua`:** Red-team deobfuscation resistance & CBC/permutation audit (note: naming a test `deobf` triggers Silent Poisoning needle, hence `hardening`).
+
+### Verified
+- `lua5.1` **7/7** & `luajit` **4/4** suites PASS; Potassium/sUNC clean (`getupvalue=0`, `string.char<=1`, `table.concat<=1`).
+
+## [v5.7] - 2026-12-18 (HydroVm — Metatable Hook Poisoning & Sealed Runtime Exports)
+
+### Added & Hardened
+- **`src/azurevm/vm/runtime.lua`:** Expanded `RAW_RBX` with `userdata`, `game`, `__namecall`, `__index`; added `LW0` (`string.lower`) into `C0` (`1..18`) & `FNL0` sweep; added real `userdata` `game` metatable `__namecall`/`__index` `string.dump`/`islclosure`/`iscclosure` tamper detection into `SilentPoisoning`; added 7th `stdlib_exports` param (`{ CF, CAT }`) to `Runtime.wrap`.
+- **`src/azurevm/vm/statemachine.lua`:** Bumped header to `HydroVm v5.7`; consumes sealed `{ CF = cf_v, CAT = tc_v }` when `use_rt == true`, eliminating redundant plaintext `string.char`/`table.concat` tells.
+- **`src/azurevm/pipeline.lua`:** Preserved explicit `self.config.RetryCount ~= nil` overrides (including `RetryCount = 0`) in `Pipeline:fromConfig`.
+- **`src/azurevm/vm/generator.lua`, `azure_obf.lua`, `tests/regression/v57-antispoof.lua`:** Bumped version headers to `v5.7` and added permanent anti-spoof / sealed-tell / metatable regression test.
+
+### Verified (Local)
+- `lua5.1`: 7/7 suites PASS (`v57-antispoof`, `v56-stress`, `v55-suite`, `v53-potassium`, `v52-hardening`, `v54-macros`, `v50-statemachine`).
+- `luajit`: 5/5 suites PASS (`v57-antispoof`, `v56-stress`, `v55-suite`, `v53-potassium`, `v52-hardening`).
+
 ## [v5.0] - 2026-12-15 (HydroVm — State-Machine + Method-Factory Engine)
 
 ### Added

@@ -1,4 +1,4 @@
-# HydroVm v5.0 (formerly AzureVM)
+# HydroVm v6.0 (formerly AzureVM)
 
 <div align="center">
 
@@ -34,13 +34,13 @@
 > **HydroVm** (formerly AzureVM) builds upon the AST pipeline concepts and historical foundation of **[Prometheus Lua Obfuscator](https://github.com/prometheus-lua/Prometheus)** by **levno-710**.
 >
 > - **Prometheus (by levno-710):** Credited as the historical AST pipeline foundation and design inspiration.
-> - **HydroVm v5.0 Engine:** Standalone clean-room Pure-Lua implementation under `src/azurevm/` featuring both the hardened Bytecode VM (`AzureGodUltra`) and the new Per-Function Numeric State-Machine + Method-Factory backend (`HydroMax` / `HydroV5`), with zero Prometheus runtime dependency and zero `loadstring` requirement.
+> - **HydroVm v6.0 Engine:** Standalone clean-room Pure-Lua implementation under `src/azurevm/` featuring both the hardened Bytecode VM (`AzureGodUltra`) and the Per-Function Numeric State-Machine + Method-Factory backend (`HydroMax` / `HydroV5`), with zero Prometheus runtime dependency and zero `loadstring` requirement.
 
 ---
 
 ## Overview
 
-**AzureVM v7.3.0** is a self-contained, clean-room Lua/Luau virtualizer written in Pure Lua. It parses source directly through its own frontend (`src/azurevm/frontend/`), lowers to an internal IR (`src/azurevm/compiler/`), applies optional IR obfuscation passes (`src/azurevm/passes/`), and emits a polymorphic Lua VM runtime (`src/azurevm/vm/`).
+**HydroVm v6.0** is a self-contained, clean-room Lua/Luau virtualizer written in Pure Lua. It parses source directly through its own frontend (`src/azurevm/frontend/`), lowers to an internal IR (`src/azurevm/compiler/`), applies optional IR obfuscation passes (`src/azurevm/passes/`), and emits a polymorphic Lua VM runtime (`src/azurevm/vm/`).
 
 - **Official Website:** [https://pinoazure.xyz](https://pinoazure.xyz)
 - **Repository:** [https://github.com/LionHub-Pino/AzureVM](https://github.com/LionHub-Pino/AzureVM)
@@ -52,7 +52,7 @@ Obfuscation raises static and dynamic reverse-engineering effort, though no clie
 ## Key Architecture & Features
 
 ### 1. Clean-Room Frontend & Compiler
-- **Luau Pre-Transpiler & Parser (`src/azurevm/frontend/`):** Parses Lua 5.1 / LuaJIT / Luau syntax directly into an internal AST without invoking `loadstring`.
+- **Luau Pre-Transpiler & Parser (`src/azurevm/frontend/`):** Parses Lua 5.1 / LuaJIT / Luau syntax (including `if`/`while` local bindings, compound assignments, string interpolation, and `continue` across `while`/`for`/`for-in`/`repeat`) directly into an internal AST without invoking `loadstring`.
 - **IR Lowering & Macro Fusion (`src/azurevm/compiler/`):** Lowers AST to register-based VM IR with optional macro-opcode fusion across non-jump-target sequences.
 
 ### 2. IR Hardening Passes (`src/azurevm/passes/`)
@@ -69,7 +69,14 @@ Obfuscation raises static and dynamic reverse-engineering effort, though no clie
 - **Anti-Hook / Anti-Tamper / Anti-Sandbox Armor:** Optional `RuntimeChecks`, Pure Lua 5.1 primitive consistency checks (`rawequal`, `setmetatable` `__call`, `pcall` error propagation, `coroutine.status`), C-closure dump traps, string metatable guards, traceback scanners, and Roblox executor API honeypots (`RobloxAntiTamper` + `SilentPoisoning`).
 - **SafeRetryWrapper:** Optional bounded fresh-state payload replay step (`--retry-count=N`, 0..100).
 
-### 4. Output Format
+### 4. Built-in Compile-Time Macros (`HYDRO_*` / `LPH_*`)
+- `HYDRO_STRXOR("str")` / `LPH_STRXOR("str")`: Per-call randomized byte-shift string reconstruction (pure Lua 5.1 arithmetic, zero `bit`/`bit32`).
+- `HYDRO_ANTIDEBUG()` / `LPH_ANTIDEBUG()`: Potassium/sUNC-clean inline check (`debug.gethook` + `pcall`-guarded `islclosure`/`iscclosure`), returns `true` if clean or `false` if tampered.
+- `HYDRO_SECURE_EQ(a, b)` / `LPH_SECURE_EQ(a, b)`: Constant-time-style byte-by-byte equality check returning boolean.
+- `HYDRO_OBF_NUM(n)` / `LPH_OBF_NUM(n)`: Expands numeric literal into arithmetic expression `(a+b)-c` obfuscated further by MBA & coupled state encoding.
+- `HYDRO_HASH("str")`, `HYDRO_SPLITSTR("str")`, `HYDRO_BYTES("str")`, `HYDRO_TRY(fn, ...)`, `HYDRO_ASSUME(cond)`, `HYDRO_JIT(fn)`, `HYDRO_ENCSTR("str")`, `HYDRO_NUMENC(n)`, `HYDRO_ENCFUNC(fn, key)` (with `LPH_*` aliases).
+
+### 5. Output Format
 - **Default:** Line 1 header comment (`-- ...`), line 2 blank, line 3 single physical line `return(function(...) ... end)(...);`.
 - **`--compact`:** Emits exactly one physical line including the header comment.
 
@@ -81,7 +88,9 @@ All presets map exclusively to active pipeline steps in `src/azurevm/pipeline.lu
 
 | Preset | Pipeline Steps | Mode | Decoys | Aliases |
 | :--- | :--- | :---: | :---: | :--- |
-| **`AzureCore`** *(default)* | AzureVM only | 14 | default | `Classic`, `Default` |
+| **`HydroMax`** *(default)* | MBA, SplitStrings (sensitive), NumbersToExpressions, AzureVM (Mode=StateMachine, Double-SBox, Chunked LuaJIT Dispatch, Anti-Tamper) + SafeRetryWrapper (3) | StateMachine | 0.9 | `HydroV5`, `StateMachine`, `v5` |
+| **`HydroMaxUltra`** | MBA, SplitStrings (sensitive), NumbersToExpressions, AzureVM (Mode=StateMachine, HybridDispatch, MidChecks, Double-SBox, Anti-Tamper) + SafeRetryWrapper (3) | StateMachine | 1.25 | — |
+| **`AzureCore`** | AzureVM only | 14 | default | `Classic`, `Default` |
 | **`Azure14`** | SplitStrings, NumbersToExpressions, AzureVM | 14 | 1.0 | `Stealth` |
 | **`Azure15`** | SplitStrings, NumbersToExpressions, AzureVM | 15 | 1.2 | `v15` |
 | **`Azure15_2`** | MBA, Opaque, DeepCFF, SplitStrings, NumbersToExpressions, AzureVM (SPN, Fusion, Anti-Tamper) | 15 | 1.5 | `v15.2`, `v15_2` |
@@ -110,8 +119,8 @@ lua5.1 azure_obf.lua <input.lua> [options]
 ### Options
 ```text
   -o, --out <file>       Output destination (default: <input>_protected.lua)
-  --preset <name>        Protection preset (default: AzureCore)
-  --header <text>        Custom comment header (default: AzureVM v7.3.0 header)
+  --preset <name>        Protection preset (default: HydroMax)
+  --header <text>        Custom comment header (default: HydroVm v6.0 header)
   --compact              Emit a single physical line, including header
   --retry-count <N>      Payload retries 0..100; also --retry-count=N (Ultra: 3)
   --seed <number>        Integer 1..2147483647 for deterministic compilation
@@ -137,7 +146,7 @@ lua5.1 azure_obf.lua script.lua --preset AzureGodUltra --seed 12345 --retry-coun
 
 ```text
 AzureVM/
-├── azure_obf.lua              # Primary CLI executable (v6.0.0)
+├── azure_obf.lua              # Primary CLI executable (v6.0)
 ├── cli.lua                    # Backward-compatible CLI launcher
 ├── README.md                  # Project overview and usage
 ├── CHANGELOG.md               # Release history
@@ -146,8 +155,8 @@ AzureVM/
 ├── TASKS.md                   # Roadmap & backlog
 ├── LICENSE                    # MIT License (with Prometheus attribution)
 ├── src/
-│   ├── presets.lua            # Active AzureVM v7.3.0 preset definitions
-│   ├── config.lua             # Runtime metadata (AzureVM v7.3.0)
+│   ├── presets.lua            # Active HydroVm v6.0 preset definitions
+│   ├── config.lua             # Runtime metadata (HydroVm v6.0)
 │   ├── logger.lua             # Formatted logger
 │   ├── colors.lua             # ANSI terminal colors
 │   ├── highlightlua.lua       # Standalone Lua syntax highlighter
@@ -159,7 +168,7 @@ AzureVM/
 │       ├── frontend/          # Luau transpiler, lexer, parser, seed
 │       ├── compiler/          # AST-to-IR, fusion, emitter
 │       ├── passes/            # CFF, MBA, opaque predicates, string splitting
-│       └── vm/                # Generator, encoder, ISA, runtime, retry wrapper
+│       └── vm/                # Generator, encoder, ISA, runtime, statemachine, retry wrapper
 ├── tests/                     # Verification, CLI, Luau, and E2E suites
 ├── scripts/                   # Build, benchmark, and check scripts
 └── web/                       # Web-based obfuscation interface
@@ -179,4 +188,4 @@ AzureVM/
 Distributed under the **MIT License**.
 
 - **Prometheus Lua Obfuscator:** Historical AST pipeline foundation & inspiration — Copyright (c) [levno-710](https://github.com/prometheus-lua) (MIT License).
-- **AzureVM v7.3.0 Engine:** Copyright (c) 2026 **Azure**.
+- **HydroVm v6.0 Engine:** Copyright (c) 2026 **Azure**.

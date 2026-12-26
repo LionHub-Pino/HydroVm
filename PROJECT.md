@@ -1,10 +1,10 @@
-# Project: AzureVM v6.0.0 (Pure-Lua Clean-Room Engine)
+# Project: HydroVm v6.0 (Pure-Lua Clean-Room Engine)
 
 ## Core Mission
-AzureVM v6.0.0 is a production-grade, clean-room Pure-Lua virtualizer and code protection engine. It parses Lua 5.1 / LuaJIT / Luau source directly into an internal AST and IR (zero Prometheus runtime dependency, zero `loadstring` requirement), applies optional IR hardening passes, and emits a self-contained polymorphic Lua VM runtime.
+HydroVm v6.0 is a production-grade, clean-room Pure-Lua virtualizer and code protection engine. It parses Lua 5.1 / LuaJIT / Luau source directly into an internal AST and IR (zero Prometheus runtime dependency, zero `loadstring` requirement), applies optional IR hardening passes, and emits a self-contained polymorphic Lua VM runtime.
 
 ## Attribution
-- **Historical AST Pipeline Foundation / Inspiration:** [Prometheus](https://github.com/prometheus-lua/Prometheus) by **levno-710**. AzureVM v6.0.0 replaces the runtime Prometheus dependency with a standalone clean-room engine under `src/azurevm/`.
+- **Historical AST Pipeline Foundation / Inspiration:** [Prometheus](https://github.com/prometheus-lua/Prometheus) by **levno-710**. HydroVm v6.0 replaces the runtime Prometheus dependency with a standalone clean-room engine under `src/azurevm/`.
 
 ## Core Architectural Stack
 - **Frontend (`src/azurevm/frontend/`):** Luau transpiler, lexer, recursive-descent parser, deterministic PRNG seed module.

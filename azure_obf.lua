@@ -1,11 +1,11 @@
 #!/usr/bin/env lua
 --[[
-    HydroVm v3.1 - Pure-Lua Clean-Room VM Obfuscator
+    HydroVm v5.9 - Pure-Lua Clean-Room VM Obfuscator
     Zero Prometheus runtime dependency; zero loadstring compilation.
     AST pipeline design inspired by Prometheus (by levno-710).
 ]]
 
-local VERSION = "v5.1"
+local VERSION = "v5.9"
 
 local function script_path()
     local str = debug.getinfo(1, "S").source:sub(2)
@@ -37,7 +37,7 @@ local function print_help()
     print("")
     print("Options:")
     print("  -o, --out <file>       Output destination (default: <input>_protected.lua)")
-    print("  --preset <name>        Protection profile (default: AzureCore):")
+    print("  --preset <name>        Protection profile (default: HydroMax):")
     print("                           AzureCore      : Baseline AzureVM mode 14 (alias: Classic, Default)")
     print("                           Azure14        : IR string/MBA transforms + mode 14 (alias: Stealth)")
     print("                           Azure15        : IR string/MBA transforms + mode 15 (alias: v15)")
@@ -55,7 +55,9 @@ local function print_help()
     print("                           Strong         : Full IR transforms + mode 15 + Anti-Tamper (alias: Solid, Shield)")
     print("                           Vmify          : Pure VM virtualization, zero IR passes")
     print("                           Minify         : Minimal VM wrapper (alias: Clean, Lite)")
-    print("  --header <text>        Custom comment header (default: HydroVm v3.1 header)")
+    print("                           HydroMax       : v5.9 Coupled State-Machine + CBC S-Box + Ephemeral Strings (default)")
+    print("                           HydroMaxUltra  : v5.9 Hybrid Dispatch + Coupled Decoys + Child Mid-Checks")
+    print("  --header <text>        Custom comment header (default: HydroVm v5.9 header)")
     print("  --compact              Emit a single physical line, including header")
     print("  --retry-count <N>      Payload retries 0..100; also --retry-count=N (Ultra: 3)")
     print("  --seed <number>        Integer 1..2147483647 for deterministic compilation")
@@ -88,7 +90,7 @@ end
 
 local input_file = nil
 local output_file = nil
-local preset = "AzureCore"
+local preset = "HydroMax"
 local seed = nil
 local header_text = nil
 local compact = false

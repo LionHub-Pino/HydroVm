@@ -648,6 +648,18 @@ function Parser.parse(source_or_lexed, opts)
                     syntaxError(curr(), "'<eof>' or block terminator expected")
                 end
                 break
+            elseif t.kind == "Name" and t.value == "continue" and loop_depth > 0 and (terminators[peek(1).kind] or peek(1).kind == ";") then
+                advance()
+                laststat = AST.Continue()
+                laststat.line = t.line
+                laststat.col = t.col
+                if curr().kind == ";" then
+                    advance()
+                end
+                if not terminators[curr().kind] then
+                    syntaxError(curr(), "'<eof>' or block terminator expected")
+                end
+                break
             else
                 nstats = nstats + 1
                 stats[nstats] = parseStat()

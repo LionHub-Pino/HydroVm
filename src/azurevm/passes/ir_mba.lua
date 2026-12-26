@@ -170,10 +170,14 @@ function IrMba.run(module, seed, opts)
                 scratch_base = proto.max_stack
                 proto.max_stack = proto.max_stack + 3
             end
-            return scratch_base, scratch_base + 1, scratch_base + 2
+            local s1, s2, s3 = scratch_base, scratch_base + 1, scratch_base + 2
+            local j1 = rand_int(1, 3)
+            if j1 == 2 then s1, s2 = s2, s1 elseif j1 == 3 then s1, s3 = s3, s1 end
+            if rand_int(1, 2) == 2 then s2, s3 = s3, s2 end
+            return s1, s2, s3
         end
 
-        local MUL_FACTORS = { 2, 3, 5, 7 }
+        local MUL_FACTORS = { 2, 3, 5, 7, 11, 13 }
 
         for pc = 1, #insns do
             local inst = insns[pc]
@@ -186,7 +190,7 @@ function IrMba.run(module, seed, opts)
                     local val = k.val
                     local r1, r2, r3 = get_scratch()
                     local bid = inst.block_id
-                    local variant = (math.abs(val) <= 100000000) and rand_int(1, 4) or rand_int(1, 3)
+                    local variant = (math.abs(val) <= 1000000) and rand_int(1, 6) or ((math.abs(val) <= 100000000) and rand_int(1, 4) or rand_int(1, 3))
 
                     if variant == 1 then
                         -- (val + c) - c
@@ -203,7 +207,9 @@ function IrMba.run(module, seed, opts)
                         local k2 = IR.add_constant(proto, "num", c)
                         new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r1, bx = k1, block_id = bid, _mba_internal = true })
                         new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r2, bx = k2, block_id = bid, _mba_internal = true })
-                        new_insns[#new_insns + 1] = IR.make_insn("ADD", { a = inst.a, b = r1, c = r2, block_id = bid, _mba_internal = true })
+                        local ab, ac = r1, r2
+                        if rand_int(1, 2) == 2 then ab, ac = r2, r1 end
+                        new_insns[#new_insns + 1] = IR.make_insn("ADD", { a = inst.a, b = ab, c = ac, block_id = bid, _mba_internal = true })
                     elseif variant == 3 then
                         -- ((val + a) + b) - (a + b)
                         local a = rand_int(50, 9999)
@@ -213,16 +219,44 @@ function IrMba.run(module, seed, opts)
                         local k3 = IR.add_constant(proto, "num", a + b)
                         new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r1, bx = k1, block_id = bid, _mba_internal = true })
                         new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r2, bx = k2, block_id = bid, _mba_internal = true })
-                        new_insns[#new_insns + 1] = IR.make_insn("ADD", { a = r1, b = r1, c = r2, block_id = bid, _mba_internal = true })
+                        local ab, ac = r1, r2
+                        if rand_int(1, 2) == 2 then ab, ac = r2, r1 end
+                        new_insns[#new_insns + 1] = IR.make_insn("ADD", { a = r1, b = ab, c = ac, block_id = bid, _mba_internal = true })
                         new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r3, bx = k3, block_id = bid, _mba_internal = true })
                         new_insns[#new_insns + 1] = IR.make_insn("SUB", { a = inst.a, b = r1, c = r3, block_id = bid, _mba_internal = true })
-                    else
-                        -- ((val * m + c) - c) / m  (exact in IEEE-754 double since |val| <= 1e8, m <= 7)
+                    elseif variant == 4 then
+                        -- ((val * m + c) - c) / m  (exact in IEEE-754 double since |val| <= 1e8, m <= 13)
                         local m = MUL_FACTORS[rand_int(1, #MUL_FACTORS)]
                         local c = rand_int(100, 9999)
                         local k1 = IR.add_constant(proto, "num", val * m + c)
                         local k2 = IR.add_constant(proto, "num", c)
                         local k3 = IR.add_constant(proto, "num", m)
+                        new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r1, bx = k1, block_id = bid, _mba_internal = true })
+                        new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r2, bx = k2, block_id = bid, _mba_internal = true })
+                        new_insns[#new_insns + 1] = IR.make_insn("SUB", { a = r1, b = r1, c = r2, block_id = bid, _mba_internal = true })
+                        new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r3, bx = k3, block_id = bid, _mba_internal = true })
+                        new_insns[#new_insns + 1] = IR.make_insn("DIV", { a = inst.a, b = r1, c = r3, block_id = bid, _mba_internal = true })
+                    elseif variant == 5 then
+                        -- ((val + a) * (m + 1) - a * (m + 1)) - val * m  (distributive exact identity)
+                        local m = MUL_FACTORS[rand_int(1, #MUL_FACTORS)]
+                        local a = rand_int(17, 500)
+                        local k1 = IR.add_constant(proto, "num", (val + a) * (m + 1))
+                        local k2 = IR.add_constant(proto, "num", a * (m + 1))
+                        local k3 = IR.add_constant(proto, "num", val * m)
+                        new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r1, bx = k1, block_id = bid, _mba_internal = true })
+                        new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r2, bx = k2, block_id = bid, _mba_internal = true })
+                        new_insns[#new_insns + 1] = IR.make_insn("SUB", { a = r1, b = r1, c = r2, block_id = bid, _mba_internal = true })
+                        new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r3, bx = k3, block_id = bid, _mba_internal = true })
+                        new_insns[#new_insns + 1] = IR.make_insn("SUB", { a = inst.a, b = r1, c = r3, block_id = bid, _mba_internal = true })
+                    else
+                        -- (((val + a)^2 - (a^2)) - 2*a*val) / ... simplified exact difference of squares:
+                        -- ((val + a) * (val - a) + a^2) / ... Wait: use exact integer identity ((v + 1)^2 - v^2 - 1) / 2 == v
+                        local a = rand_int(3, 19)
+                        local s1 = (val + a) * (val + a)
+                        local s2 = val * val + a * a
+                        local k1 = IR.add_constant(proto, "num", s1)
+                        local k2 = IR.add_constant(proto, "num", s2)
+                        local k3 = IR.add_constant(proto, "num", 2 * a)
                         new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r1, bx = k1, block_id = bid, _mba_internal = true })
                         new_insns[#new_insns + 1] = IR.make_insn("LOADK", { a = r2, bx = k2, block_id = bid, _mba_internal = true })
                         new_insns[#new_insns + 1] = IR.make_insn("SUB", { a = r1, b = r1, c = r2, block_id = bid, _mba_internal = true })

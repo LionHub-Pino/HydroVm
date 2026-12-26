@@ -73,7 +73,7 @@ end
 
 local function build_safe_header(header_text, compact)
     if not header_text or header_text == "" then
-        header_text = "This file was protected using HydroVm v3.2 [Protected]"
+        header_text = "This file was protected using HydroVm v5.9 [Protected]"
     end
     local safe_hdr = header_text:gsub("[\r\n]+", " ")
     if compact then
@@ -125,7 +125,7 @@ local function make_op_handlers()
         TFORLOOP = [==[ local @@M_gen@@,@@M_st@@,@@M_in@@=@@M_R@@[@@M_a@@],@@M_R@@[@@M_a@@+1],@@M_R@@[@@M_a@@+2] local @@M_res@@=@@M_pk@@(@@M_gen@@(@@M_st@@,@@M_in@@)) for @@M_i@@=1,@@M_c@@ do @@M_R@@[@@M_a@@+2+@@M_i@@]=@@M_res@@[@@M_i@@] end if @@M_R@@[@@M_a@@+3]~=nil then @@M_R@@[@@M_a@@+2]=@@M_R@@[@@M_a@@+3] else @@M_pc@@=@@M_pc@@+1 end ]==],
         SETLIST = [==[ local @@M_cnt@@=(@@M_b@@==0) and (@@M_top@@-@@M_a@@) or @@M_b@@ local @@M_off@@=(@@M_c@@-1)*50 local @@M_t@@=@@M_R@@[@@M_a@@] for @@M_i@@=1,@@M_cnt@@ do @@M_t@@[@@M_off@@+@@M_i@@]=@@M_R@@[@@M_a@@+@@M_i@@] end ]==],
         CLOSE = [==[ @@M_close_uvs@@(@@M_a@@) ]==],
-        CLOSURE = [==[ local @@M_cid@@=@@M_ch@@[@@M_bx@@+1] local @@M_cp@@=@@M_parse_proto@@(@@M_cid@@) local @@M_cuvs@@={} for @@M_ui@@=1,#@@M_cp@@.uvs do local @@M_ud@@=@@M_cp@@.uvs[@@M_ui@@] if @@M_ud@@[1] then @@M_cuvs@@[@@M_ui@@]=@@M_open_uv@@(@@M_ud@@[2]) else @@M_cuvs@@[@@M_ui@@]=@@M_inherited_uvs@@[@@M_ud@@[2]+1] end end local @@M_kh@@=0 if @@M_kb@@ then local @@M_ks@@=@@M_TS@@(@@M_R@@[@@M_c@@]) @@M_kh@@=5381 for @@M_ki@@=1,#@@M_ks@@ do @@M_kh@@=(@@M_kh@@*33+@@M_BYTE@@(@@M_ks@@,@@M_ki@@))%4294967296 end end @@M_R@@[@@M_a@@]=@@M_make_closure@@(@@M_cid@@,@@M_cuvs@@,@@M_kh@@) ]==],
+        CLOSURE = [==[ local @@M_cid@@=@@M_ch@@[@@M_bx@@+1] local @@M_cp@@=@@M_parse_proto@@(@@M_cid@@) local @@M_cuvs@@={} for @@M_ui@@=1,#@@M_cp@@.uvs do local @@M_ud@@=@@M_cp@@.uvs[@@M_ui@@] if @@M_ud@@[1] then @@M_cuvs@@[@@M_ui@@]=@@M_open_uv@@(@@M_ud@@[2]) else @@M_cuvs@@[@@M_ui@@]=@@M_inherited_uvs@@[@@M_ud@@[2]+1] end end local @@M_kh@@=0 if @@M_kb@@ then local @@M_ks@@=@@M_TS@@(@@M_R@@[@@M_c@@]) @@M_kh@@=216613626 for @@M_ki@@=1,#@@M_ks@@ do @@M_kh@@=(@@M_kh@@*65599+@@M_BYTE@@(@@M_ks@@,@@M_ki@@)*131+@@M_ki@@*17)%2147483647 end end @@M_R@@[@@M_a@@]=@@M_make_closure@@(@@M_cid@@,@@M_cuvs@@,@@M_kh@@) ]==],
         VARARG = [==[ local @@M_np@@=@@M_p@@.np local @@M_n@@=@@M_vargs@@.n-@@M_np@@ if @@M_n@@<0 then @@M_n@@=0 end if @@M_b@@==0 then @@M_top@@=@@M_a@@+@@M_n@@-1 for @@M_i@@=1,@@M_n@@ do @@M_R@@[@@M_a@@+@@M_i@@-1]=@@M_vargs@@[@@M_np@@+@@M_i@@] end else for @@M_i@@=1,@@M_b@@-1 do @@M_R@@[@@M_a@@+@@M_i@@-1]=@@M_vargs@@[@@M_np@@+@@M_i@@] end end ]==],
         LOADK_SETTABLE = [==[ local @@M_k@@=@@M_rkb@@(@@M_kb@@,@@M_b@@) @@M_R@@[@@M_a@@][@@M_k@@]=@@M_get_k@@(@@M_bx@@) ]==],
         GETGLOBAL_CALL = [==[ local @@M_gk@@=@@M_get_k@@(@@M_bx@@) local @@M_fn@@=(@@M_fenv@@ and @@M_RGET@@(@@M_fenv@@,@@M_gk@@)) or @@M_SG@@[@@M_gk@@] or @@M_RGET@@(_G,@@M_gk@@) if @@M_fn@@==nil then @@M_fn@@=_G[@@M_gk@@] end @@M_R@@[@@M_a@@]=@@M_fn@@ local @@M_args@@={} local @@M_na@@=(@@M_cb@@==0) and (@@M_top@@-@@M_a@@) or (@@M_cb@@-1) for @@M_i@@=1,@@M_na@@ do @@M_args@@[@@M_i@@]=@@M_R@@[@@M_a@@+@@M_i@@] end local @@M_res@@=@@M_pk@@(@@M_fn@@(@@M_UNP@@(@@M_args@@,1,@@M_na@@))) if @@M_cc@@==0 then @@M_top@@=@@M_a@@+@@M_res@@.n-1 for @@M_i@@=1,@@M_res@@.n do @@M_R@@[@@M_a@@+@@M_i@@-1]=@@M_res@@[@@M_i@@] end else for @@M_i@@=1,@@M_cc@@-1 do @@M_R@@[@@M_a@@+@@M_i@@-1]=@@M_res@@[@@M_i@@] end end ]==],
@@ -365,9 +365,9 @@ local function make_op_variants(sub_map, prng, rt_anchors)
             [==[ local @@M_v2@@=@@M_get_k@@(@@M_bx@@) local @@M_k@@=@@M_rkc@@(@@M_kc@@,@@M_c@@) local @@M_v1@@=@@M_R@@[@@M_b@@][@@M_k@@] @@M_R@@[@@M_a@@]=@@M_v1@@+@@M_v2@@ ]==],
         },
         CLOSURE = {
-            [==[ local @@M_cid@@=@@M_ch@@[@@M_bx@@+1] local @@M_cp@@=@@M_parse_proto@@(@@M_cid@@) local @@M_cuvs@@={} for @@M_ui@@=1,#@@M_cp@@.uvs do local @@M_ud@@=@@M_cp@@.uvs[@@M_ui@@] if @@M_ud@@[1] then @@M_cuvs@@[@@M_ui@@]=@@M_open_uv@@(@@M_ud@@[2]) else @@M_cuvs@@[@@M_ui@@]=@@M_inherited_uvs@@[@@M_ud@@[2]+1] end end local @@M_kh@@=0 if @@M_kb@@ then local @@M_ks@@=@@M_TS@@(@@M_R@@[@@M_c@@]) @@M_kh@@=5381 for @@M_ki@@=1,#@@M_ks@@ do @@M_kh@@=(@@M_kh@@*33+@@M_BYTE@@(@@M_ks@@,@@M_ki@@))%4294967296 end end @@M_R@@[@@M_a@@]=@@M_make_closure@@(@@M_cid@@,@@M_cuvs@@,@@M_kh@@) ]==],
-            [==[ local @@M_cid@@=@@M_ch@@[@@M_bx@@+1] local @@M_cp@@=@@M_parse_proto@@(@@M_cid@@) local @@M_uvl@@=@@M_cp@@.uvs local @@M_cuvs@@={} for @@M_ui@@=1,#@@M_uvl@@ do local @@M_ud@@=@@M_uvl@@[@@M_ui@@] @@M_cuvs@@[@@M_ui@@]=@@M_ud@@[1] and @@M_open_uv@@(@@M_ud@@[2]) or @@M_inherited_uvs@@[@@M_ud@@[2]+1] end local @@M_kh@@=0 if @@M_kb@@ then local @@M_ks@@=@@M_TS@@(@@M_R@@[@@M_c@@]) @@M_kh@@=5381 for @@M_ki@@=1,#@@M_ks@@ do @@M_kh@@=(@@M_kh@@*33+@@M_BYTE@@(@@M_ks@@,@@M_ki@@))%4294967296 end end @@M_R@@[@@M_a@@]=@@M_make_closure@@(@@M_cid@@,@@M_cuvs@@,@@M_kh@@) ]==],
-            [==[ local @@M_cid@@=@@M_ch@@[@@M_bx@@+1] local @@M_cp@@=@@M_parse_proto@@(@@M_cid@@) local @@M_uvl@@=@@M_cp@@.uvs local @@M_cuvs@@={} local @@M_ui@@=1 while @@M_ui@@<=#@@M_uvl@@ do local @@M_ud@@=@@M_uvl@@[@@M_ui@@] @@M_cuvs@@[@@M_ui@@]=@@M_ud@@[1] and @@M_open_uv@@(@@M_ud@@[2]) or @@M_inherited_uvs@@[@@M_ud@@[2]+1] @@M_ui@@=@@M_ui@@+1 end local @@M_kh@@=0 if @@M_kb@@ then local @@M_ks@@=@@M_TS@@(@@M_R@@[@@M_c@@]) @@M_kh@@=5381 for @@M_ki@@=1,#@@M_ks@@ do @@M_kh@@=(@@M_kh@@*33+@@M_BYTE@@(@@M_ks@@,@@M_ki@@))%4294967296 end end @@M_R@@[@@M_a@@]=@@M_make_closure@@(@@M_cid@@,@@M_cuvs@@,@@M_kh@@) ]==],
+            [==[ local @@M_cid@@=@@M_ch@@[@@M_bx@@+1] local @@M_cp@@=@@M_parse_proto@@(@@M_cid@@) local @@M_cuvs@@={} for @@M_ui@@=1,#@@M_cp@@.uvs do local @@M_ud@@=@@M_cp@@.uvs[@@M_ui@@] if @@M_ud@@[1] then @@M_cuvs@@[@@M_ui@@]=@@M_open_uv@@(@@M_ud@@[2]) else @@M_cuvs@@[@@M_ui@@]=@@M_inherited_uvs@@[@@M_ud@@[2]+1] end end local @@M_kh@@=0 if @@M_kb@@ then local @@M_ks@@=@@M_TS@@(@@M_R@@[@@M_c@@]) @@M_kh@@=216613626 for @@M_ki@@=1,#@@M_ks@@ do @@M_kh@@=(@@M_kh@@*65599+@@M_BYTE@@(@@M_ks@@,@@M_ki@@)*131+@@M_ki@@*17)%2147483647 end end @@M_R@@[@@M_a@@]=@@M_make_closure@@(@@M_cid@@,@@M_cuvs@@,@@M_kh@@) ]==],
+            [==[ local @@M_cid@@=@@M_ch@@[@@M_bx@@+1] local @@M_cp@@=@@M_parse_proto@@(@@M_cid@@) local @@M_uvl@@=@@M_cp@@.uvs local @@M_cuvs@@={} for @@M_ui@@=1,#@@M_uvl@@ do local @@M_ud@@=@@M_uvl@@[@@M_ui@@] @@M_cuvs@@[@@M_ui@@]=@@M_ud@@[1] and @@M_open_uv@@(@@M_ud@@[2]) or @@M_inherited_uvs@@[@@M_ud@@[2]+1] end local @@M_kh@@=0 if @@M_kb@@ then local @@M_ks@@=@@M_TS@@(@@M_R@@[@@M_c@@]) @@M_kh@@=216613626 for @@M_ki@@=1,#@@M_ks@@ do @@M_kh@@=(@@M_kh@@*65599+@@M_BYTE@@(@@M_ks@@,@@M_ki@@)*131+@@M_ki@@*17)%2147483647 end end @@M_R@@[@@M_a@@]=@@M_make_closure@@(@@M_cid@@,@@M_cuvs@@,@@M_kh@@) ]==],
+            [==[ local @@M_cid@@=@@M_ch@@[@@M_bx@@+1] local @@M_cp@@=@@M_parse_proto@@(@@M_cid@@) local @@M_uvl@@=@@M_cp@@.uvs local @@M_cuvs@@={} local @@M_ui@@=1 while @@M_ui@@<=#@@M_uvl@@ do local @@M_ud@@=@@M_uvl@@[@@M_ui@@] @@M_cuvs@@[@@M_ui@@]=@@M_ud@@[1] and @@M_open_uv@@(@@M_ud@@[2]) or @@M_inherited_uvs@@[@@M_ud@@[2]+1] @@M_ui@@=@@M_ui@@+1 end local @@M_kh@@=0 if @@M_kb@@ then local @@M_ks@@=@@M_TS@@(@@M_R@@[@@M_c@@]) @@M_kh@@=216613626 for @@M_ki@@=1,#@@M_ks@@ do @@M_kh@@=(@@M_kh@@*65599+@@M_BYTE@@(@@M_ks@@,@@M_ki@@)*131+@@M_ki@@*17)%2147483647 end end @@M_R@@[@@M_a@@]=@@M_make_closure@@(@@M_cid@@,@@M_cuvs@@,@@M_kh@@) ]==],
         },
         MOVE_RETURN = {
             [==[ @@M_R@@[@@M_a@@]=@@M_R@@[@@M_b@@] @@M_close_uvs@@(0) return @@M_RET_SENTINEL@@,{n=1,@@M_R@@[@@M_a@@]} ]==],
@@ -413,13 +413,25 @@ function Generator.emit(encoded_data, options)
 
 
     local used_names = { _G = true, _ENV = true }
-    local id_prefixes = { "a", "v", "s" }
+    local _ALPHA = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+    local _ALNUM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_"
+    local _KW = {
+        ["and"]=1,["break"]=1,["do"]=1,["else"]=1,["elseif"]=1,["end"]=1,["false"]=1,
+        ["for"]=1,["function"]=1,["if"]=1,["in"]=1,["local"]=1,["nil"]=1,["not"]=1,
+        ["or"]=1,["repeat"]=1,["return"]=1,["then"]=1,["true"]=1,["until"]=1,["while"]=1,
+        ["_G"]=1,["_ENV"]=1,
+    }
     local function rand_ident()
         while true do
-            local pfx = id_prefixes[prng:range(1, 3)]
-            local num = prng:range(10, 999999)
-            local id = pfx .. tostring(num)
-            if not used_names[id] then
+            local len = prng:range(2, 5)
+            local p0 = prng:range(1, #_ALPHA)
+            local buf = { _ALPHA:sub(p0, p0) }
+            for j = 2, len do
+                local pj = prng:range(1, #_ALNUM)
+                buf[j] = _ALNUM:sub(pj, pj)
+            end
+            local id = table.concat(buf)
+            if not _KW[id] and not used_names[id] then
                 used_names[id] = true
                 return id
             end

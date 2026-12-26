@@ -1,11 +1,11 @@
 -- config.lua
 --
--- Global configuration metadata for AzureVM v6.0.0 (Pure-Lua Clean-Room Engine).
+-- Global configuration metadata for HydroVm v6.0 (Pure-Lua Clean-Room Engine).
 -- AST pipeline design inspired by Prometheus (by levno-710).
 
 local NAME = "AzureVM"
 local REVISION = "Pure-Lua"
-local VERSION = "v6.0.0"
+local VERSION = "v6.0"
 
 for _, currArg in pairs(arg or {}) do
 	if currArg == "--CI" then

@@ -21,6 +21,7 @@ AST.Types = {
     CallStmt   = "CallStmt",
     Return     = "Return",
     Break      = "Break",
+    Continue   = "Continue",
     -- Expressions (15)
     Nil        = "Nil",
     Bool       = "Bool",
@@ -121,6 +122,10 @@ end
 
 function AST.Break()
     return { type = "Break" }
+end
+
+function AST.Continue()
+    return { type = "Continue" }
 end
 
 -- Expressions

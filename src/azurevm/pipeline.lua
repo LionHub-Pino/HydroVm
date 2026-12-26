@@ -65,7 +65,9 @@ function Pipeline:apply(source)
         end
     end
 
-    if retry_count ~= nil then
+    if self.config.RetryCount ~= nil then
+        opts.RetryCount = self.config.RetryCount
+    elseif retry_count ~= nil then
         opts.RetryCount = retry_count
     end
 

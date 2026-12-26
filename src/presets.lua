@@ -337,7 +337,7 @@ local presets = {
 		},
 	},
 	-- =====================================================================
-	-- HydroMax (v5.0): Per-Function Numeric State-Machine + Method-Factory
+	-- HydroMax (v5.9): Coupled State-Machine + CBC S-Box + Ephemeral Strings
 	-- Zero bytecode stream, zero Base85 blob, zero central constant pool.
 	-- =====================================================================
 	["HydroMax"] = {
@@ -347,21 +347,53 @@ local presets = {
 		PrettyPrint = false,
 		Seed = 0,
 		Steps = {
-			{ Name = "MixedBooleanArithmetic", Settings = { Threshold = 0.7, MaxTransforms = 32 } },
-			{ Name = "OpaquePredicates", Settings = { Threshold = 0.5, MaxPerBlock = 2 } },
-			{ Name = "DeepControlFlowFlattening", Settings = { Threshold = 1.0, MinStatements = 2, ShuffleStates = true, OpaqueDispatch = true, MaxStates = 128 } },
-			{ Name = "SplitStrings", Settings = { MinLength = 3 } },
+			{ Name = "MixedBooleanArithmetic", Settings = { Threshold = 0.4, MaxTransforms = 14 } },
+			{ Name = "SplitStrings", Settings = { SensitiveOnly = true, MinLength = 5 } },
 			{ Name = "NumbersToExpressions", Settings = { NumberRepresentationMutation = true } },
 			{ Name = "AzureVM", Settings = {
 				Mode = "StateMachine",
 				LuraphVersion = 15,
-				DecoyDensity = 1.5,
+				DecoyDensity = 0.9,
+				EphemeralStrings = true,
 				RuntimeChecks = true,
 				InitializationRetries = 2,
 				MacroFusion = true,
 				RobloxAntiTamper = true,
 				SilentPoisoning = true,
 				HardcodeGlobals = true,
+				NeutralErrors = true,
+			} },
+			{ Name = "SafeRetryWrapper", Settings = { RetryCount = 3 } },
+		},
+	},
+	-- =====================================================================
+	-- HydroMaxUltra (v5.9): Hybrid Dispatch + Coupled Decoys + Child Mid-Checks
+	-- =====================================================================
+	["HydroMaxUltra"] = {
+		LuaVersion = "LuaU",
+		VarNamePrefix = "",
+		NameGenerator = "MangledShuffled",
+		PrettyPrint = false,
+		Seed = 0,
+		Steps = {
+			{ Name = "MixedBooleanArithmetic", Settings = { Threshold = 0.55, MaxTransforms = 20 } },
+			{ Name = "SplitStrings", Settings = { SensitiveOnly = true, MinLength = 4 } },
+			{ Name = "NumbersToExpressions", Settings = { NumberRepresentationMutation = true } },
+			{ Name = "AzureVM", Settings = {
+				Mode = "StateMachine",
+				LuraphVersion = 15,
+				DecoyDensity = 1.25,
+				HybridDispatch = true,
+				MidChecks = true,
+				FastChildChecks = true,
+				EphemeralStrings = true,
+				RuntimeChecks = true,
+				InitializationRetries = 2,
+				MacroFusion = true,
+				RobloxAntiTamper = true,
+				SilentPoisoning = true,
+				HardcodeGlobals = true,
+				NeutralErrors = true,
 			} },
 			{ Name = "SafeRetryWrapper", Settings = { RetryCount = 3 } },
 		},

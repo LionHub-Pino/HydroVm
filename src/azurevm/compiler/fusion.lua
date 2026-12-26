@@ -1,4 +1,4 @@
--- Clean-room Superinstruction Peephole Fusion & Register Permutation for AzureVM
+-- Clean-room Superinstruction Peephole Fusion for AzureVM
 -- Fuses contiguous instruction pairs into semantic-preserving superinstructions
 -- Pure Lua 5.1 / LuaJIT compatible (zero Prometheus, zero loadstring)
 
@@ -188,13 +188,6 @@ function Fusion.run(module, seed, opts)
                 IR.build_blocks(proto)
             end
         end
-
-        -- Generate per-prototype register permutation table (H6)
-        local perm = {}
-        for r = 0, proto.max_stack + 8 do
-            perm[r] = r
-        end
-        proto.reg_perm = perm
     end
 end
 
